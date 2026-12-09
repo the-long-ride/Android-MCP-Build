@@ -241,6 +241,20 @@ Claude can access the following tools to interact with Android:
 - `WaitForElement`: Wait for an element matching a selector and return its coordinates.
 - `Notification`: Open the notification bar.
 
+## Local Code Mode (optional)
+
+Regular MCP tools are unchanged. Append `--code-mode` to the server command (including the Windows binary), or set `ANDROID_MCP_CODE_MODE=1` in the server's MCP configuration. The default is off; `--no-code-mode` overrides the environment. Restart the MCP server after changing the setting.
+
+This adds a single `code_mode` tool for batching read-only metadata with no Cloudflare service or credentials. Call it with a `script` string:
+
+```js
+const device = await tools.device_status({});
+const display = await tools.display_snapshot({});
+return [device.connected, display];
+```
+
+`device_status` reports only whether this server has selected a device in memory. It does not verify that the device remains online. `display_snapshot` returns only width, height, rotation in degrees, and age in seconds from the existing Android connection check. Use the regular `ConnectDevice` tool first. Disconnecting, a failed connection, missing measurements, or a snapshot at least two minutes old makes the result `{"available": false}`. This is not live orientation tracking. `capabilities` describes this mode, not individual devices. The interpreter accepts at most eight allowlisted calls with empty arguments and a final return (one alias, field, or array of either). A Code Mode script never starts a probe, selects a device, exposes a serial or content, runs JavaScript, or reaches ADB, discovery, device control, files, or the network.
+
 ## ⚙️ Environment Variables
 
 - `SCREENSHOT_QUANTIZED`: Set to `true` to quantize the screenshot to reduce input tokens.

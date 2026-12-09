@@ -7,11 +7,13 @@ from PIL import Image
 import subprocess
 import base64
 import os
+from time import monotonic
 from typing import Optional
 
 class Mobile:
     def __init__(self):
         self.device = None
+        self._display_observation: tuple[object, float, int, int, int] | None = None
 
     @staticmethod
     def _adb_devices_list() -> list[tuple[str, str]]:
@@ -103,6 +105,7 @@ class Mobile:
         return value
 
     def connect(self, serial: str):
+        self._display_observation = None
         try:
             # uiautomator2 starts the adb server through adbutils. Hand it the adb we found
             # so both run the same binary; when we found none, leave adbutils to its own
@@ -113,8 +116,17 @@ class Mobile:
             elif not os.environ.get("ADBUTILS_ADB_PATH", "").strip():
                 # adbutils would try to run a blank override verbatim.
                 os.environ.pop("ADBUTILS_ADB_PATH", None)
-            self.device = u2.connect(serial)
-            self.device.info
+            device = u2.connect(serial)
+            info = device.info
+            self.device = device
+            if isinstance(info, dict):
+                width = info.get("displayWidth")
+                height = info.get("displayHeight")
+                rotation = info.get("displayRotation")
+                if (type(width) is int and 1 <= width <= 32768
+                        and type(height) is int and 1 <= height <= 32768
+                        and type(rotation) is int and 0 <= rotation <= 3):
+                    self._display_observation = (device, monotonic(), width, height, rotation * 90)
         except u2.ConnectError as e:
             self.device = None
             raise ConnectionError(f"Failed to connect to device {serial}: {e}")
@@ -124,6 +136,23 @@ class Mobile:
 
     def disconnect(self):
         self.device = None
+        self._display_observation = None
+
+    def display_snapshot(self) -> dict[str, bool | int | None]:
+        """Read connection-time geometry, without touching the device or ADB."""
+        observation = self._display_observation
+        if observation is not None and observation[0] is self.device:
+            _, observed_at, width, height, rotation = observation
+            age = monotonic() - observed_at
+            if 0 <= age < 120:
+                return {
+                    "available": True,
+                    "width": width,
+                    "height": height,
+                    "rotation_degrees": rotation,
+                    "age_seconds": int(age),
+                }
+        return {"available": False}
 
     @property
     def is_connected(self):

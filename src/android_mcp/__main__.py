@@ -1,4 +1,4 @@
-from argparse import ArgumentParser
+from argparse import ArgumentParser, BooleanOptionalAction
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from textwrap import dedent
@@ -9,6 +9,7 @@ from fastmcp import FastMCP
 from fastmcp.utilities.types import Image
 from mcp.types import ToolAnnotations
 
+from android_mcp.code_mode import code_mode_enabled, run_code_mode
 from android_mcp.mobile.service import Mobile
 
 parser = ArgumentParser()
@@ -34,7 +35,14 @@ parser.add_argument(
     metavar="SERIAL",
     help="Use USB ADB. Optionally provide a specific device serial.",
 )
+parser.add_argument(
+    "--code-mode",
+    action=BooleanOptionalAction,
+    default=None,
+    help="Enable optional read-only Code Mode (default: off; ANDROID_MCP_CODE_MODE).",
+)
 args, _ = parser.parse_known_args()
+_code_mode_enabled = code_mode_enabled(args.code_mode, os.getenv("ANDROID_MCP_CODE_MODE"))
 
 instructions = dedent(
     """
@@ -223,8 +231,30 @@ async def lifespan(app: FastMCP):
     yield
 
 
+if _code_mode_enabled:
+    instructions += (
+        "\nOptional Code Mode batches read-only capability, selection status, and connection-time display checks. "
+        "It cannot connect to or control the device."
+    )
+
 mcp = FastMCP(name="Android-MCP", instructions=instructions, lifespan=lifespan)
 mobile = Mobile()
+
+
+def _run_code_mode(script: str) -> dict:
+    """Batch selection, display_snapshot, and capability reads without querying a device."""
+    return run_code_mode(script, {
+        "device_status": lambda: {"connected": mobile.is_connected},
+        "display_snapshot": mobile.display_snapshot,
+        "capabilities": lambda: {"read_only": True, "device_control": False},
+    })
+
+
+if _code_mode_enabled:
+    mcp.tool(
+        name="code_mode",
+        annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+    )(_run_code_mode)
 
 
 def require_device():
